@@ -258,7 +258,7 @@ namespace YMH219_FaceRecognition
 
             Label lblDatasetHeader = new Label
             {
-                Text = "Kayıtlı Kişi Sınıfları (En az 2 etiket önerilir):",
+                Text = "Kayıtlı Kişiler (Silmek için kişiye çift tıklayın):",
                 Dock = DockStyle.Top,
                 Height = 22,
                 Font = new Font("Segoe UI", 9F, FontStyle.Bold),
@@ -551,6 +551,30 @@ namespace YMH219_FaceRecognition
                 }
             };
 
+            // Kayıtlı Kişi Listesinden Seçili Kişiyi Silme (Çift Tıklama)
+            lstDatasetStats.DoubleClick += (s, e) =>
+            {
+                if (lstDatasetStats.SelectedItem is string itemText && itemText.StartsWith("👤 "))
+                {
+                    string personName = itemText.Substring(3).Split("  —")[0].Trim();
+                    var confirm = MessageBox.Show($"'{personName}' etiketine ait tüm eğitim örneklerini silmek istiyor musunuz?",
+                        "Kişi Silme", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+
+                    if (confirm == DialogResult.Yes && _faceService.RemovePerson(personName))
+                    {
+                        RefreshDatasetStats();
+                        lblModelStatus.Text = _faceService.DistinctPersonCount >= 2
+                            ? $"✅ Aktif Model: {_faceService.DistinctPersonCount} kişi, {_faceService.TotalSampleCount} örnek"
+                            : "⚠️ Tanıma için en az 2 farklı kişi etiketi ekleyin.";
+
+                        if (_currentRawFrame != null && !_currentRawFrame.Empty())
+                            ProcessAndDisplayFrame(_currentRawFrame, false);
+
+                        UpdateStatus($"'{personName}' veri setinden silindi.", true);
+                    }
+                }
+            };
+
             // Eğitim Veri Setini Sıfırla
             btnClearDataset.Click += (s, e) =>
             {
@@ -562,6 +586,18 @@ namespace YMH219_FaceRecognition
                     _faceService.ClearDataset();
                     RefreshDatasetStats();
                     lblModelStatus.Text = "Veri seti temizlendi. En az 2 gönüllü kişi örneği ekleyin.";
+                    lblModelStatus.BackColor = Color.FromArgb(241, 245, 249);
+
+                    // Mevcut ekrandaki fotoğrafı yeni temiz durumla tekrar çiz
+                    if (_currentRawFrame != null && !_currentRawFrame.Empty())
+                    {
+                        ProcessAndDisplayFrame(_currentRawFrame, false);
+                    }
+                    else
+                    {
+                        lstDetections.Items.Clear();
+                    }
+
                     UpdateStatus("Eğitim veri seti sıfırlandı.", true);
                 }
             };
