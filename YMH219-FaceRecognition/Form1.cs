@@ -34,6 +34,8 @@ namespace YMH219_FaceRecognition
         private TextBox txtPersonName = null!;
         private Button btnCaptureSample = null!;
         private Button btnUploadSample = null!;
+        private Button btnRenamePerson = null!;
+        private Button btnDeletePerson = null!;
         private Button btnClearDataset = null!;
         private ListBox lstDatasetStats = null!;
         private ListBox lstDetections = null!;
@@ -47,6 +49,7 @@ namespace YMH219_FaceRecognition
         private readonly Color _clrSuccess = Color.FromArgb(16, 148, 92);
         private readonly Color _clrDanger = Color.FromArgb(220, 38, 38);
         private readonly Color _clrPurple = Color.FromArgb(109, 40, 217);
+        private readonly Color _clrAmber = Color.FromArgb(217, 119, 6);
         private readonly Color _clrTextDark = Color.FromArgb(30, 41, 59);
         private readonly Color _clrTextMuted = Color.FromArgb(100, 116, 139);
 
@@ -61,8 +64,8 @@ namespace YMH219_FaceRecognition
         private void SetupCustomUI()
         {
             this.Text = "YMH219 — OpenCV Yüz Algılama ve Tanıma Stüdyosu";
-            this.Size = new System.Drawing.Size(1160, 760);
-            this.MinimumSize = new System.Drawing.Size(1000, 660);
+            this.Size = new System.Drawing.Size(1180, 770);
+            this.MinimumSize = new System.Drawing.Size(1020, 680);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.BackColor = _clrBg;
             this.Font = new Font("Segoe UI", 9.5F);
@@ -70,10 +73,7 @@ namespace YMH219_FaceRecognition
             _toolTip.AutoPopDelay = 5000;
             _toolTip.InitialDelay = 300;
 
-            _cameraTimer = new System.Windows.Forms.Timer
-            {
-                Interval = 33 // ~30 FPS
-            };
+            _cameraTimer = new System.Windows.Forms.Timer { Interval = 33 };
 
             // Alt Durum Çubuğu
             Panel pnlStatus = new Panel
@@ -94,7 +94,7 @@ namespace YMH219_FaceRecognition
             };
             pnlStatus.Controls.Add(lblStatus);
 
-            // Ana 2 Sütunlu Yerleşim (%62 Sol Görüntü Alanı, %38 Sağ Eğitim ve Sonuç Paneli)
+            // Ana 2 Sütunlu Yerleşim (%60 Sol Görüntü, %40 Sağ Eğitim/Sonuç)
             TableLayoutPanel mainGrid = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
@@ -102,8 +102,8 @@ namespace YMH219_FaceRecognition
                 RowCount = 1,
                 Padding = new Padding(12)
             };
-            mainGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 62F));
-            mainGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 38F));
+            mainGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60F));
+            mainGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40F));
             mainGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
             // ==================== SOL PANEL (KAMERA / GÖRÜNTÜ EKRANI) ====================
@@ -124,7 +124,6 @@ namespace YMH219_FaceRecognition
                 ForeColor = _clrTextDark
             };
 
-            // Alt Kontrol Çubuğu
             FlowLayoutPanel flpMediaControls = new FlowLayoutPanel
             {
                 Dock = DockStyle.Bottom,
@@ -134,23 +133,23 @@ namespace YMH219_FaceRecognition
                 Padding = new Padding(0, 8, 0, 0)
             };
 
-            btnCamStart = CreateActionButton("🎥 Kamerayı Başlat", 148, _clrSuccess, Color.White,
-                "Bilgisayar kamerasını açar ve gerçek zamanlı yüz algılama/tanıma başlatır");
+            btnCamStart = CreateActionButton("🎥 Kamerayı Başlat", 144, _clrSuccess, Color.White,
+                "Bilgisayar kamerasını açar ve canlı yüz algılama/tanıma başlatır");
 
-            btnCamStop = CreateActionButton("⏹ Durdur", 104, _clrDanger, Color.White,
-                "Aktif kamera akışını durdurur");
+            btnCamStop = CreateActionButton("⏹ Durdur", 98, _clrDanger, Color.White,
+                "Kamera akışını durdurur");
 
-            btnLoadImage = CreateActionButton("🖼️ Görüntü Seç", 132, _clrPrimary, Color.White,
-                "Bilgisayardan bir fotoğraf (.jpg, .png, .bmp) seçip yüz analizi yapar");
+            btnLoadImage = CreateActionButton("🖼️ Görüntü Seç", 128, _clrPrimary, Color.White,
+                "Bilgisayardan bir fotoğraf seçip yüz algılama ve tanıma yapar");
 
-            btnOpenDetectedFolder = CreateActionButton("📂 Yüz Klasörü", 126, Color.FromArgb(71, 85, 105), Color.White,
-                "Algılanıp kaydedilen yüzlerin bulunduğu 'DetectedFaces' klasörünü açar");
+            btnOpenDetectedFolder = CreateActionButton("📂 Yüz Klasörü", 122, Color.FromArgb(71, 85, 105), Color.White,
+                "Algılanan yüzlerin kaydedildiği 'DetectedFaces' klasörünü açar");
 
             chkAutoSaveFaces = new CheckBox
             {
-                Text = "Algılanan yüzleri kaydet",
+                Text = "Yüzleri kaydet",
                 AutoSize = true,
-                Margin = new Padding(8, 10, 0, 0),
+                Margin = new Padding(6, 10, 0, 0),
                 Font = new Font("Segoe UI", 9F, FontStyle.Bold),
                 ForeColor = _clrTextDark
             };
@@ -161,7 +160,6 @@ namespace YMH219_FaceRecognition
                 btnCamStart, btnCamStop, btnLoadImage, btnOpenDetectedFolder, chkAutoSaveFaces
             });
 
-            // Görüntü Alanı (PictureBox)
             Panel pnlPictureWrapper = new Panel
             {
                 Dock = DockStyle.Fill,
@@ -190,18 +188,18 @@ namespace YMH219_FaceRecognition
                 Padding = new Padding(14)
             };
 
-            // 1) Üst Bölüm: Yerel Örnek Ekleme (Basit Eğitim Ekranı)
+            // 1) Üst Bölüm: Yerel Örnek Ekleme ve Üye Yönetimi
             Panel pnlTrainSection = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 255
+                Height = 315
             };
 
             Label lblTrainTitle = new Label
             {
                 Text = "🧠 Yerel Yüz Veri Seti ve Eğitim",
                 Dock = DockStyle.Top,
-                Height = 32,
+                Height = 30,
                 Font = new Font("Segoe UI", 12F, FontStyle.Bold),
                 ForeColor = _clrTextDark
             };
@@ -210,7 +208,7 @@ namespace YMH219_FaceRecognition
             {
                 Text = "Model durumu kontrol ediliyor...",
                 Dock = DockStyle.Top,
-                Height = 38,
+                Height = 36,
                 BackColor = Color.FromArgb(241, 245, 249),
                 ForeColor = _clrTextDark,
                 Padding = new Padding(8, 4, 8, 4),
@@ -231,51 +229,71 @@ namespace YMH219_FaceRecognition
             {
                 Dock = DockStyle.Fill,
                 Font = new Font("Segoe UI", 10F),
-                PlaceholderText = "Örn: Amine, Gonullu_1..."
+                PlaceholderText = "Örn: Amine, Gonullu_2..."
             };
             pnlNameRow.Controls.Add(txtPersonName);
             pnlNameRow.Controls.Add(lblPerson);
 
-            FlowLayoutPanel flpTrainButtons = new FlowLayoutPanel
+            // Ekleme Butonları
+            FlowLayoutPanel flpAddButtons = new FlowLayoutPanel
             {
                 Dock = DockStyle.Top,
-                Height = 44,
+                Height = 42,
                 FlowDirection = FlowDirection.LeftToRight,
                 WrapContents = false,
-                Padding = new Padding(0, 4, 0, 4)
+                Padding = new Padding(0, 3, 0, 3)
             };
 
-            btnCaptureSample = CreateActionButton("📸 Kameradan Ekle", 142, _clrPurple, Color.White,
-                "Ekrandaki mevcut kareden yüzü kırpar ve girilen kişi etiketiyle eğitim setine ekler");
+            btnCaptureSample = CreateActionButton("📸 Kameradan Ekle", 150, _clrPurple, Color.White,
+                "Ekrandaki mevcut kareden yüzü kırpar ve girilen etiketle eğitim setine ekler");
 
-            btnUploadSample = CreateActionButton("📁 Dosyadan Ekle", 136, _clrPrimary, Color.White,
-                "Seçilen fotoğraftan yüzü algılayıp girilen kişi etiketiyle eğitim setine ekler");
+            btnUploadSample = CreateActionButton("📁 Dosyadan Ekle", 144, _clrPrimary, Color.White,
+                "Seçilen fotoğraftan yüzü algılayıp girilen etiketle eğitim setine ekler");
 
-            btnClearDataset = CreateActionButton("🗑 Sıfırla", 82, Color.FromArgb(100, 116, 139), Color.White,
-                "Tüm yerel eğitim örneklerini temizler");
-
-            flpTrainButtons.Controls.AddRange(new Control[] { btnCaptureSample, btnUploadSample, btnClearDataset });
+            flpAddButtons.Controls.AddRange(new Control[] { btnCaptureSample, btnUploadSample });
 
             Label lblDatasetHeader = new Label
             {
-                Text = "Kayıtlı Kişiler (Silmek için kişiye çift tıklayın):",
+                Text = "Kayıtlı Kişi Sınıfları (Düzenlemek veya silmek için seçin):",
                 Dock = DockStyle.Top,
                 Height = 22,
-                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                Font = new Font("Segoe UI", 8.75F, FontStyle.Bold),
                 ForeColor = _clrTextMuted
             };
+
+            // Tekil Üye Düzenleme / Silme / Tümünü Sıfırlama Çubuğu
+            FlowLayoutPanel flpManageButtons = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Bottom,
+                Height = 42,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = false,
+                Padding = new Padding(0, 5, 0, 0)
+            };
+
+            btnRenamePerson = CreateActionButton("✏️ Etiket Değiştir", 132, _clrAmber, Color.White,
+                "Listeden seçtiğiniz kişinin etiketini yukarıdaki kutuya yazdığınız yeni adla değiştirir");
+
+            btnDeletePerson = CreateActionButton("🗑️ Seçiliyi Sil", 118, _clrDanger, Color.White,
+                "Listeden seçtiğiniz kişinin tüm eğitim örneklerini siler");
+
+            btnClearDataset = CreateActionButton("🧹 Tümünü Sıfırla", 124, Color.FromArgb(100, 116, 139), Color.White,
+                "Kayıtlı tüm kişi sınıflarını temizler");
+
+            flpManageButtons.Controls.AddRange(new Control[] { btnRenamePerson, btnDeletePerson, btnClearDataset });
 
             lstDatasetStats = new ListBox
             {
                 Dock = DockStyle.Fill,
                 BorderStyle = BorderStyle.FixedSingle,
-                Font = new Font("Segoe UI", 9.5F),
+                Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
                 BackColor = Color.FromArgb(248, 250, 252)
             };
 
             pnlTrainSection.Controls.Add(lstDatasetStats);
+            pnlTrainSection.Controls.Add(flpManageButtons);
             pnlTrainSection.Controls.Add(lblDatasetHeader);
-            pnlTrainSection.Controls.Add(flpTrainButtons);
+            pnlTrainSection.Controls.Add(flpAddButtons);
             pnlTrainSection.Controls.Add(pnlNameRow);
             pnlTrainSection.Controls.Add(lblModelStatus);
             pnlTrainSection.Controls.Add(lblTrainTitle);
@@ -291,7 +309,7 @@ namespace YMH219_FaceRecognition
             {
                 Text = "🎯 Algılanan Yüzler ve Güven Skoru",
                 Dock = DockStyle.Top,
-                Height = 30,
+                Height = 28,
                 Font = new Font("Segoe UI", 11.5F, FontStyle.Bold),
                 ForeColor = _clrTextDark
             };
@@ -326,12 +344,12 @@ namespace YMH219_FaceRecognition
             var btn = new Button
             {
                 Text = text,
-                Size = new System.Drawing.Size(width, 36),
+                Size = new System.Drawing.Size(width, 35),
                 Margin = new Padding(0, 0, 6, 0),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = backColor,
                 ForeColor = foreColor,
-                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                Font = new Font("Segoe UI", 8.75F, FontStyle.Bold),
                 Cursor = Cursors.Hand,
                 FlatAppearance = { BorderSize = 0 }
             };
@@ -374,8 +392,7 @@ namespace YMH219_FaceRecognition
                     g.DrawRectangle(borderPen, card);
                 }
 
-                // Güven Skoru / Durum Rozeti
-                string scoreText = item.IsRecognized ? $"%{item.ConfidencePercent:F1} Güven" : "Tanınmadı";
+                string scoreText = item.IsRecognized ? $"%{item.ConfidencePercent:F1} Güven" : "Algılandı";
                 Font badgeFont = new Font("Segoe UI", 8.5F, FontStyle.Bold);
                 SizeF sz = g.MeasureString(scoreText, badgeFont);
                 Rectangle badgeRect = new Rectangle(card.Right - (int)sz.Width - 20, card.Top + 8, (int)sz.Width + 14, 22);
@@ -387,8 +404,7 @@ namespace YMH219_FaceRecognition
                     g.DrawString(scoreText, badgeFont, fBrush, badgeRect.X + 7, badgeRect.Y + 3);
                 }
 
-                // Kişi Adı ve Koordinat
-                string mainText = $"{item.Label}  •  Konum: ({item.BoundingBox.X}, {item.BoundingBox.Y})";
+                string mainText = $"{item.Label}  •  ({item.BoundingBox.X}, {item.BoundingBox.Y})";
                 Rectangle textRect = new Rectangle(card.Left + 10, card.Top + 9, badgeRect.Left - card.Left - 14, 22);
                 TextRenderer.DrawText(g, mainText, new Font("Segoe UI", 9.5F, FontStyle.Bold), textRect, _clrTextDark,
                     TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -414,9 +430,17 @@ namespace YMH219_FaceRecognition
             UpdateStatus(cascadeResult.Message, true);
         }
 
+        private string? GetSelectedPersonName()
+        {
+            if (lstDatasetStats.SelectedItem is string item && item.Contains("—"))
+            {
+                return item.Split('—')[0].Replace("👤", "").Trim();
+            }
+            return null;
+        }
+
         private void BindEvents()
         {
-            // Kamera Başlat
             btnCamStart.Click += (s, e) =>
             {
                 try
@@ -455,10 +479,8 @@ namespace YMH219_FaceRecognition
                 }
             };
 
-            // Kamera Durdur
             btnCamStop.Click += (s, e) => StopCamera();
 
-            // Kamera Kare Okuma Döngüsü
             _cameraTimer.Tick += (s, e) =>
             {
                 if (_capture == null || !_capture.IsOpened()) return;
@@ -466,11 +488,10 @@ namespace YMH219_FaceRecognition
                 using Mat frame = new();
                 if (!_capture.Read(frame) || frame.Empty()) return;
 
-                Cv2.Flip(frame, frame, FlipMode.Y); // Ayna görünümü
+                Cv2.Flip(frame, frame, FlipMode.Y);
                 ProcessAndDisplayFrame(frame, chkAutoSaveFaces.Checked);
             };
 
-            // Dosyadan Görüntü Seç
             btnLoadImage.Click += (s, e) =>
             {
                 if (_isCameraRunning) StopCamera();
@@ -503,7 +524,6 @@ namespace YMH219_FaceRecognition
                 }
             };
 
-            // Mevcut Kareden Eğitim Örneği Ekle
             btnCaptureSample.Click += (s, e) =>
             {
                 if (_currentRawFrame == null || _currentRawFrame.Empty())
@@ -514,14 +534,17 @@ namespace YMH219_FaceRecognition
 
                 var result = _faceService.AddTrainingSample(_currentRawFrame, txtPersonName.Text);
                 HandleTrainingFeedback(result);
+                if (result.Success && !_isCameraRunning)
+                {
+                    ProcessAndDisplayFrame(_currentRawFrame, false);
+                }
             };
 
-            // Dosyadan Doğrudan Eğitim Örneği Ekle
             btnUploadSample.Click += (s, e) =>
             {
                 if (string.IsNullOrWhiteSpace(txtPersonName.Text))
                 {
-                    MessageBox.Show("Lütfen önce sağ üstteki kutuya kişi adı/etiketi yazın.", "Etiket Eksik", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show("Lütfen önce Kişi Etiketi kutusuna bir isim yazın.", "Etiket Eksik", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     txtPersonName.Focus();
                     return;
                 }
@@ -551,31 +574,65 @@ namespace YMH219_FaceRecognition
                 }
             };
 
-            // Kayıtlı Kişi Listesinden Seçili Kişiyi Silme (Çift Tıklama)
-            lstDatasetStats.DoubleClick += (s, e) =>
+            // Listeden seçilince adını üst kutuya doldur
+            lstDatasetStats.SelectedIndexChanged += (s, e) =>
             {
-                if (lstDatasetStats.SelectedItem is string itemText && itemText.StartsWith("👤 "))
+                string? selected = GetSelectedPersonName();
+                if (!string.IsNullOrEmpty(selected))
                 {
-                    string personName = itemText.Substring(3).Split("  —")[0].Trim();
-                    var confirm = MessageBox.Show($"'{personName}' etiketine ait tüm eğitim örneklerini silmek istiyor musunuz?",
-                        "Kişi Silme", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                    txtPersonName.Text = selected;
+                }
+            };
 
-                    if (confirm == DialogResult.Yes && _faceService.RemovePerson(personName))
+            // Seçili Kişinin Etiketini Değiştir
+            btnRenamePerson.Click += (s, e) =>
+            {
+                string? oldName = GetSelectedPersonName();
+                if (string.IsNullOrEmpty(oldName))
+                {
+                    MessageBox.Show("Etiketini değiştirmek için listeden bir kişi seçin.", "Seçim Gerekli", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+
+                string newName = txtPersonName.Text.Trim();
+                var res = _faceService.RenamePerson(oldName, newName);
+                HandleTrainingFeedback(res);
+
+                if (res.Success && _currentRawFrame != null && !_currentRawFrame.Empty() && !_isCameraRunning)
+                {
+                    ProcessAndDisplayFrame(_currentRawFrame, false);
+                }
+            };
+
+            // Seçili Tek Kişiyi Sil
+            btnDeletePerson.Click += (s, e) =>
+            {
+                string? selected = GetSelectedPersonName();
+                if (string.IsNullOrEmpty(selected))
+                {
+                    MessageBox.Show("Silmek için listeden bir kişi sınıfı seçin.", "Seçim Gerekli", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+
+                var confirm = MessageBox.Show($"'{selected}' etiketine ait tüm örnekleri silmek istiyor musunuz?",
+                    "Kişi Silme Onayı", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+
+                if (confirm == DialogResult.Yes)
+                {
+                    var res = _faceService.DeletePerson(selected);
+                    RefreshDatasetStats();
+                    lblModelStatus.Text = res.Message;
+                    UpdateStatus(res.Message, res.Success);
+
+                    // Ekrandaki görüntüyü güncel modelle yeniden tara
+                    if (_currentRawFrame != null && !_currentRawFrame.Empty() && !_isCameraRunning)
                     {
-                        RefreshDatasetStats();
-                        lblModelStatus.Text = _faceService.DistinctPersonCount >= 2
-                            ? $"✅ Aktif Model: {_faceService.DistinctPersonCount} kişi, {_faceService.TotalSampleCount} örnek"
-                            : "⚠️ Tanıma için en az 2 farklı kişi etiketi ekleyin.";
-
-                        if (_currentRawFrame != null && !_currentRawFrame.Empty())
-                            ProcessAndDisplayFrame(_currentRawFrame, false);
-
-                        UpdateStatus($"'{personName}' veri setinden silindi.", true);
+                        ProcessAndDisplayFrame(_currentRawFrame, false);
                     }
                 }
             };
 
-            // Eğitim Veri Setini Sıfırla
+            // Tüm Veri Setini Sıfırla
             btnClearDataset.Click += (s, e) =>
             {
                 var confirm = MessageBox.Show("Tüm yerel yüz eğitim örneklerini silmek istediğinize emin misiniz?",
@@ -587,22 +644,16 @@ namespace YMH219_FaceRecognition
                     RefreshDatasetStats();
                     lblModelStatus.Text = "Veri seti temizlendi. En az 2 gönüllü kişi örneği ekleyin.";
                     lblModelStatus.BackColor = Color.FromArgb(241, 245, 249);
+                    UpdateStatus("Eğitim veri seti sıfırlandı.", true);
 
-                    // Mevcut ekrandaki fotoğrafı yeni temiz durumla tekrar çiz
-                    if (_currentRawFrame != null && !_currentRawFrame.Empty())
+                    // Sol ekrandaki eski etiketli çizimi de güncel durumla yenile
+                    if (_currentRawFrame != null && !_currentRawFrame.Empty() && !_isCameraRunning)
                     {
                         ProcessAndDisplayFrame(_currentRawFrame, false);
                     }
-                    else
-                    {
-                        lstDetections.Items.Clear();
-                    }
-
-                    UpdateStatus("Eğitim veri seti sıfırlandı.", true);
                 }
             };
 
-            // Algılanan Yüzler Klasörünü Aç
             btnOpenDetectedFolder.Click += (s, e) =>
             {
                 try
@@ -626,8 +677,11 @@ namespace YMH219_FaceRecognition
 
         private void ProcessAndDisplayFrame(Mat sourceFrame, bool saveCropped)
         {
-            _currentRawFrame?.Dispose();
-            _currentRawFrame = sourceFrame.Clone();
+            if (!ReferenceEquals(_currentRawFrame, sourceFrame))
+            {
+                _currentRawFrame?.Dispose();
+                _currentRawFrame = sourceFrame.Clone();
+            }
 
             using Mat displayMat = sourceFrame.Clone();
             var detections = _faceService.DetectAndRecognize(displayMat, saveCropped);
@@ -656,9 +710,7 @@ namespace YMH219_FaceRecognition
             if (result.Success)
             {
                 RefreshDatasetStats();
-                lblModelStatus.Text = _faceService.DistinctPersonCount >= 2
-                    ? $"✅ Aktif Model: {_faceService.DistinctPersonCount} kişi, {_faceService.TotalSampleCount} örnek"
-                    : $"⚠️ {_faceService.DistinctPersonCount} kişi eklendi (En az 2 kişi gerekli)";
+                lblModelStatus.Text = result.Message;
 
                 lblModelStatus.BackColor = _faceService.DistinctPersonCount >= 2
                     ? Color.FromArgb(220, 252, 231)

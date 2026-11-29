@@ -27,7 +27,7 @@ namespace YMH219_FaceRecognition.Services
         public int TotalSampleCount => _samples.Count;
         public string DetectedFacesDirectory => _detectedFacesDir;
 
-        public double RecognitionThreshold { get; set; } = 82.0;
+        public double RecognitionThreshold { get; set; } = 85.0;
 
         public FaceRecognitionService()
         {
@@ -53,9 +53,11 @@ namespace YMH219_FaceRecognition.Services
                 _faceCascade = new CascadeClassifier(_cascadePath);
 
                 if (_faceCascade.Empty())
+                {
                     return (false, "Haar Cascade XML dosyası bozuk veya yüklenemedi.");
+                }
 
-                return (true, "Haar Cascade yüz algılama modeli yüklendi.");
+                return (true, "Haar Cascade yüz algılama modeli başarıyla yüklendi.");
             }
             catch (Exception ex)
             {
@@ -69,9 +71,11 @@ namespace YMH219_FaceRecognition.Services
             _labelToName.Clear();
             _nameToLabel.Clear();
             IsModelTrained = false;
+            _recognizer?.Dispose();
+            _recognizer = null;
 
             if (!Directory.Exists(_datasetDir))
-                return (true, "Yerel eğitim veri seti hazır (henüz örnek eklenmedi).");
+                return (true, "Yerel eğitim veri seti klasörü hazır (henüz örnek eklenmedi).");
 
             var personDirs = Directory.GetDirectories(_datasetDir);
             int nextId = 1;
@@ -103,9 +107,11 @@ namespace YMH219_FaceRecognition.Services
             }
 
             if (_samples.Count > 0)
+            {
                 return TrainModel();
+            }
 
-            return (true, "Eğitim veri seti boş. En az 2 gönüllü kişi örneği ekleyerek modeli eğitin.");
+            return (true, "Eğitim veri seti boş. En az 2 gönüllü kişi örneği ekleyerek modeli eğitebilirsiniz.");
         }
 
         public (bool Success, string Message) AddTrainingSample(Mat frame, string personName)
@@ -120,8 +126,9 @@ namespace YMH219_FaceRecognition.Services
             var faces = DetectRawFaces(frame);
 
             if (faces.Length == 0)
-                return (false, "Görüntüde yüz algılanamadı. Lütfen daha aydınlık ve karşıdan bir fotoğraf deneyin.");
+                return (false, "Görüntüde yeterli büyüklükte bir yüz algılanamadı. Lütfen daha net bir yüz fotoğrafı kullanın.");
 
+            // En büyük yüz bölgesini seç
             Rect primaryFace = faces.OrderByDescending(r => r.Width * r.Height).First();
 
             using Mat gray = new();
@@ -130,7 +137,7 @@ namespace YMH219_FaceRecognition.Services
 
             using Mat croppedFace = new(gray, primaryFace);
             using Mat resizedFace = new();
-            Cv2.Resize(croppedFace, resizedFace, new OpenCvSharp.Size(160, 160));
+            Cv2.Resize(croppedFace, resizedFace, new OpenCvSharp.Size(150, 150));
 
             string personFolder = Path.Combine(_datasetDir, cleanName);
             Directory.CreateDirectory(personFolder);
@@ -139,36 +146,86 @@ namespace YMH219_FaceRecognition.Services
             string fullPath = Path.Combine(personFolder, fileName);
             Cv2.ImWrite(fullPath, resizedFace);
 
-            if (!_nameToLabel.TryGetValue(cleanName, out int labelId))
+            return LoadDatasetAndTrain();
+        }
+
+        /// <summary>
+        /// Seçili kişi etiketini yeniden adlandırır ve modeli günceller.
+        /// </summary>
+        public (bool Success, string Message) RenamePerson(string oldName, string newName)
+        {
+            if (string.IsNullOrWhiteSpace(oldName) || string.IsNullOrWhiteSpace(newName))
+                return (false, "Eski ve yeni kişi etiketi boş olamaz.");
+
+            string cleanNewName = string.Join("_", newName.Trim().Split(Path.GetInvalidFileNameChars()));
+            if (oldName.Equals(cleanNewName, StringComparison.OrdinalIgnoreCase))
+                return (false, "Yeni etiket mevcut etiketle aynı.");
+
+            string oldDir = Path.Combine(_datasetDir, oldName);
+            string newDir = Path.Combine(_datasetDir, cleanNewName);
+
+            if (!Directory.Exists(oldDir))
+                return (false, $"'{oldName}' klasörü bulunamadı.");
+
+            try
             {
-                labelId = _labelToName.Count == 0 ? 1 : _labelToName.Keys.Max() + 1;
-                _nameToLabel[cleanName] = labelId;
-                _labelToName[labelId] = cleanName;
+                if (Directory.Exists(newDir))
+                {
+                    // Hedef etiket zaten varsa dosyaları onun içine birleştir
+                    foreach (var file in Directory.GetFiles(oldDir))
+                    {
+                        string destFile = Path.Combine(newDir, $"{cleanNewName}_{Guid.NewGuid():N}.png");
+                        File.Move(file, destFile);
+                    }
+                    Directory.Delete(oldDir, true);
+                }
+                else
+                {
+                    Directory.Move(oldDir, newDir);
+                }
+
+                var trainRes = LoadDatasetAndTrain();
+                return (true, $"'{oldName}' etiketi '{cleanNewName}' olarak güncellendi. {trainRes.Message}");
             }
-
-            _samples.Add(new FaceTrainingSample
+            catch (Exception ex)
             {
-                LabelId = labelId,
-                PersonName = cleanName,
-                ImagePath = fullPath,
-                AddedAt = DateTime.Now
-            });
+                return (false, $"Etiket değiştirme hatası: {ex.Message}");
+            }
+        }
 
-            var trainResult = TrainModel();
-            if (!trainResult.Success)
-                return trainResult;
+        /// <summary>
+        /// Seçili tek bir kişi sınıfını ve tüm örneklerini siler, modeli yeniden eğitir.
+        /// </summary>
+        public (bool Success, string Message) DeletePerson(string personName)
+        {
+            if (string.IsNullOrWhiteSpace(personName))
+                return (false, "Silinecek kişi seçilmedi.");
 
-            return (true, $"'{cleanName}' etiketi için yüz örneği eklendi. Kişi: {DistinctPersonCount}, Toplam Örnek: {TotalSampleCount}");
+            string personDir = Path.Combine(_datasetDir, personName);
+            try
+            {
+                if (Directory.Exists(personDir))
+                {
+                    Directory.Delete(personDir, true);
+                }
+
+                var trainRes = LoadDatasetAndTrain();
+                return (true, $"'{personName}' kişisi eğitim kümesinden silindi. {trainRes.Message}");
+            }
+            catch (Exception ex)
+            {
+                return (false, $"Kişi silme hatası: {ex.Message}");
+            }
         }
 
         public (bool Success, string Message) TrainModel()
         {
             if (_samples.Count == 0)
             {
+                IsModelTrained = false;
                 _recognizer?.Dispose();
                 _recognizer = null;
-                IsModelTrained = false;
-                return (true, "Eğitim veri seti boş.");
+                return (false, "Eğitim için en az 1 örnek gereklidir.");
             }
 
             try
@@ -183,16 +240,13 @@ namespace YMH219_FaceRecognition.Services
                     Mat img = Cv2.ImRead(sample.ImagePath, ImreadModes.Grayscale);
                     if (img.Empty()) continue;
 
-                    Cv2.Resize(img, img, new OpenCvSharp.Size(160, 160));
+                    Cv2.Resize(img, img, new OpenCvSharp.Size(150, 150));
                     images.Add(img);
                     labels.Add(sample.LabelId);
                 }
 
                 if (images.Count == 0)
-                {
-                    IsModelTrained = false;
                     return (false, "Geçerli eğitim görüntüsü okunamadı.");
-                }
 
                 _recognizer?.Dispose();
                 _recognizer = LBPHFaceRecognizer.Create(radius: 1, neighbors: 8, gridX: 8, gridY: 8, threshold: RecognitionThreshold);
@@ -202,8 +256,8 @@ namespace YMH219_FaceRecognition.Services
 
                 IsModelTrained = true;
                 string statusNote = DistinctPersonCount < 2
-                    ? $"1 kişi ({TotalSampleCount} örnek) eklendi. Tanıma için 2. kişiyi de ekleyin."
-                    : $"Model {DistinctPersonCount} farklı kişi ({TotalSampleCount} örnek) ile eğitildi.";
+                    ? $"1 kişi ({TotalSampleCount} örnek) kayıtlı — Tanıma için 2. kişiyi ekleyin."
+                    : $"Aktif Model: {DistinctPersonCount} farklı kişi ({TotalSampleCount} örnek) eğitildi.";
 
                 return (true, statusNote);
             }
@@ -226,9 +280,9 @@ namespace YMH219_FaceRecognition.Services
             Cv2.CvtColor(frame, gray, ColorConversionCodes.BGR2GRAY);
             Cv2.EqualizeHist(gray, gray);
 
-            // Yazı ve çizgi kalınlığını yüksek çözünürlüklü fotoğraflara göre ölçekle
-            double fontScale = Math.Max(0.65, frame.Width / 900.0);
-            int thickness = Math.Max(2, (int)(frame.Width / 450.0));
+            // Çizgi kalınlığını görüntü çözünürlüğüne göre orantılı ayarla (yüksek çözünürlükte ince kalmaması için)
+            int thickness = Math.Max(2, Math.Min(frame.Width, frame.Height) / 220);
+            double fontScale = Math.Max(0.65, Math.Min(frame.Width, frame.Height) / 700.0);
 
             foreach (var rect in faces)
             {
@@ -236,16 +290,16 @@ namespace YMH219_FaceRecognition.Services
 
                 using Mat faceRoi = new(gray, rect);
                 using Mat resizedRoi = new();
-                Cv2.Resize(faceRoi, resizedRoi, new OpenCvSharp.Size(160, 160));
+                Cv2.Resize(faceRoi, resizedRoi, new OpenCvSharp.Size(150, 150));
 
-                if (IsModelTrained && _recognizer != null && DistinctPersonCount >= 2)
+                if (IsModelTrained && _recognizer != null)
                 {
                     _recognizer.Predict(resizedRoi, out int predictedLabel, out double confidenceDistance);
                     item.RawDistance = confidenceDistance;
 
-                    // Gerçekçi güven skoru hesabı
-                    double scorePercent = Math.Max(0, Math.Min(99.5, (1.0 - (confidenceDistance / 115.0)) * 100.0));
-                    item.ConfidencePercent = scorePercent;
+                    // LBPH mesafesini dengeli yüzdeye dönüştür (0 mesafe ~ %98, eşik sınırı ~ %50)
+                    double rawPercent = (1.0 - (confidenceDistance / 140.0)) * 100.0;
+                    item.ConfidencePercent = Math.Max(10.0, Math.Min(98.5, rawPercent));
 
                     if (predictedLabel != -1 && confidenceDistance <= RecognitionThreshold &&
                         _labelToName.TryGetValue(predictedLabel, out string? personName))
@@ -259,23 +313,17 @@ namespace YMH219_FaceRecognition.Services
                         item.Label = "Bilinmeyen";
                     }
                 }
-                else if (IsModelTrained && DistinctPersonCount == 1)
-                {
-                    item.IsRecognized = false;
-                    item.Label = "2. Kişi Bekleniyor";
-                    item.ConfidencePercent = 0;
-                }
                 else
                 {
                     item.IsRecognized = false;
-                    item.Label = "Yüz Algılandı";
+                    item.Label = "Algılanan Yüz";
                     item.ConfidencePercent = 0;
                 }
 
                 if (saveCroppedFaces)
                 {
                     using Mat colorFace = new(frame, rect);
-                    string safeLabel = item.IsRecognized ? item.Label : "Algilanan";
+                    string safeLabel = item.IsRecognized ? item.Label : "Yuz";
                     string outPath = Path.Combine(_detectedFacesDir, $"{safeLabel}_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png");
                     Cv2.ImWrite(outPath, colorFace);
                 }
@@ -284,23 +332,23 @@ namespace YMH219_FaceRecognition.Services
                     ? new Scalar(34, 197, 94)
                     : new Scalar(37, 99, 235);
 
-                Cv2.Rectangle(frame, rect, boxColor, thickness + 1);
+                Cv2.Rectangle(frame, rect, boxColor, thickness);
 
                 string bannerText = item.IsRecognized
                     ? $"{item.Label} (%{item.ConfidencePercent:F1})"
                     : item.Label;
 
-                int bannerHeight = (int)(32 * fontScale);
-                int labelY = Math.Max(bannerHeight + 4, rect.Y);
-                int bannerWidth = Math.Max(rect.Width, (int)(bannerText.Length * 13 * fontScale));
+                int bannerHeight = (int)(34 * fontScale);
+                int labelY = Math.Max(bannerHeight + 4, rect.Y - 6);
+                int bannerWidth = Math.Max(rect.Width, (int)(bannerText.Length * 14 * fontScale));
 
                 Cv2.Rectangle(frame,
                     new OpenCvSharp.Point(rect.X, labelY - bannerHeight),
-                    new OpenCvSharp.Point(rect.X + bannerWidth, labelY),
+                    new OpenCvSharp.Point(rect.X + bannerWidth, labelY + 4),
                     boxColor, Cv2.FILLED);
 
                 Cv2.PutText(frame, bannerText,
-                    new OpenCvSharp.Point(rect.X + 6, labelY - (int)(8 * fontScale)),
+                    new OpenCvSharp.Point(rect.X + 6, labelY - 6),
                     HersheyFonts.HersheySimplex, fontScale, Scalar.White, thickness);
 
                 results.Add(item);
@@ -318,13 +366,14 @@ namespace YMH219_FaceRecognition.Services
             Cv2.CvtColor(frame, gray, ColorConversionCodes.BGR2GRAY);
             Cv2.EqualizeHist(gray, gray);
 
-            // Görüntü boyutuna göre dinamik minimum yüz boyutu (kıyafet/arka plan gürültüsünü engeller)
-            int minDim = Math.Max(80, Math.Min(frame.Width, frame.Height) / 6);
+            // Ceket düğmesi gibi küçük desenlerin yanlışlıkla yüz sanılmasını önlemek için
+            // minimum yüz boyutunu görüntü kısa kenarının %16'sı olarak dinamik belirle
+            int minDim = Math.Max(70, Math.Min(frame.Width, frame.Height) / 6);
 
             return _faceCascade.DetectMultiScale(
                 image: gray,
-                scaleFactor: 1.1,
-                minNeighbors: 4,
+                scaleFactor: 1.15,
+                minNeighbors: 7,
                 flags: HaarDetectionTypes.ScaleImage,
                 minSize: new OpenCvSharp.Size(minDim, minDim));
         }
@@ -336,28 +385,14 @@ namespace YMH219_FaceRecognition.Services
                 .ToDictionary(g => g.Key, g => g.Count());
         }
 
-        public bool RemovePerson(string personName)
-        {
-            if (!_nameToLabel.ContainsKey(personName)) return false;
-
-            string personFolder = Path.Combine(_datasetDir, personName);
-            if (Directory.Exists(personFolder))
-            {
-                try { Directory.Delete(personFolder, true); } catch { }
-            }
-
-            LoadDatasetAndTrain();
-            return true;
-        }
-
         public void ClearDataset()
         {
             _samples.Clear();
             _labelToName.Clear();
             _nameToLabel.Clear();
+            IsModelTrained = false;
             _recognizer?.Dispose();
             _recognizer = null;
-            IsModelTrained = false;
 
             if (Directory.Exists(_datasetDir))
             {
