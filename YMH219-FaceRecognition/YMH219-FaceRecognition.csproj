@@ -11,6 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="OpenCvSharp4.Extensions" Version="4.14.0.20261127" />
     <PackageReference Include="OpenCvSharp4.Windows" Version="4.14.0.20261127" />
   </ItemGroup>
 
